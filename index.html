@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#062f4f">
-<title>Schatztaucher</title>
+<title>Labyrinth-App</title>
 <style>
   :root { --deep: #062f4f; --light: #e9fbff; --gold: #ffd23f; --green: #8df07a; }
   * { box-sizing: border-box; margin: 0; }
@@ -296,8 +296,8 @@ let game, best = Number(load("best")) || 0, bestBefore = 0, time = 0, lastFrame 
 let view = { cell: 1, x: 0, y: 0, dpr: 1 }, painted = null, bannerTimer;
 
 // Storage can be unavailable (private mode); settings then last until the page is closed.
-function load(key) { try { return localStorage.getItem("schatztaucher." + key); } catch { return null; } }
-function save(key, value) { try { localStorage.setItem("schatztaucher." + key, value); } catch { /* see above */ } }
+function load(key) { try { return localStorage.getItem("labyrinth." + key); } catch { return null; } }
+function save(key, value) { try { localStorage.setItem("labyrinth." + key, value); } catch { /* see above */ } }
 
 function updateBest() { // you can't lose without enemies, so those games don't count
   if (!game.withEnemies || game.players.length !== 1 || game.players[0].chests <= best) return;
@@ -332,7 +332,7 @@ function showMenu() {
   const touchOnly = !matchMedia("(any-pointer: fine)").matches;
   const actions = [["Allein tauchen", () => startGame(1)]];
   if (!touchOnly) actions.push(["Zu zweit tauchen", () => startGame(2)]);
-  showCard("Schatztaucher",
+  showCard("Labyrinth-App",
     (withEnemies ? "Sammle möglichst viele Schatztruhen und weiche Haien und Quallen aus!"
       : "Sammle in Ruhe möglichst viele Schatztruhen! Ohne Gegner zählt kein Rekord.") + (withEnemies && best ? "\nDein Rekord: " + chestText(best) : ""),
     touchOnly ? "Wische in die Richtung, in die du schwimmen willst."
@@ -422,8 +422,14 @@ function updateHud() {
 
 /* ---------- Sound (synthesized in the browser, no files) ---------- */
 const audio = { ctx: null, output: null, muted: load("sound") === "off", nextBubbles: 0 };
+// iPhones silence web audio when the silent switch is on, unless the page asks for "playback" (iOS 16.4+).
+// That stops music from other apps, so muting the game gives it up again.
+function updateAudioSession() {
+  if (navigator.audioSession) navigator.audioSession.type = audio.muted ? "ambient" : "playback";
+}
 function wakeAudio() { // browsers only allow sound after a click or key press
   if (!window.AudioContext) return;
+  updateAudioSession();
   if (!audio.ctx) {
     audio.ctx = new AudioContext();
     audio.output = audio.ctx.createGain();
@@ -435,6 +441,7 @@ function wakeAudio() { // browsers only allow sound after a click or key press
 function toggleMute() {
   audio.muted = !audio.muted;
   save("sound", audio.muted ? "off" : "on");
+  updateAudioSession();
   if (audio.output) audio.output.gain.value = audio.muted ? 0 : 1;
   $("muteButton").setAttribute("aria-pressed", audio.muted);
 }

@@ -1,4 +1,4 @@
-# Schatztaucher
+# Labyrinth-App
 
 A maze game in German for children aged 10 to 12. Play it here: **https://thilka.github.io/labyrinth-app/**
 
