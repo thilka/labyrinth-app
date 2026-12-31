@@ -508,11 +508,11 @@ function playWhistle(duration) { // the rocket going up
 // Phone speakers can't play deep notes, so the bang gets its punch from bright noise.
 function playBang() {
   if (!canPlay()) return;
-  playNoise({ filter: "highpass", from: 2500, duration: 0.06, volume: 0.22 }); // crack
-  playNoise({ filter: "lowpass", from: 6000, to: 400, duration: 0.55, volume: 0.3 }); // boom
-  playTone({ from: 240, to: 60, duration: 0.3, volume: 0.16 });
-  for (let i = 0; i < 16; i++) { // crackling sparks
-    playNoise({ filter: "bandpass", from: 3500 + Math.random() * 4500, delay: 0.15 + Math.random() * 0.8, duration: 0.02 + Math.random() * 0.025, volume: 0.1 + Math.random() * 0.12 });
+  playNoise({ filter: "highpass", from: 3500, duration: 0.1, volume: 0.3 }); // crack
+  playNoise({ filter: "bandpass", from: 3800, to: 1300, duration: 0.26, volume: 0.42 }); // short, bright boom
+  playTone({ from: 420, to: 150, duration: 0.1, volume: 0.08 });
+  for (let i = 0; i < 34; i++) { // crackling sparks
+    playNoise({ filter: "highpass", from: 3500 + Math.random() * 4000, delay: 0.1 + Math.random() * 1.1, duration: 0.015 + Math.random() * 0.025, volume: 0.14 + Math.random() * 0.2 });
   }
 }
 function playGameSounds(dt) {
