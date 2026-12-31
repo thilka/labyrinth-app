@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="water" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f93b8"/><stop offset="1" stop-color="#0b4a75"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#water)"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path id="walls" d="M206 84H84v344h344V84H318M150 150v212M362 150v212H212M150 150h70M292 150h70" stroke="#a83262" stroke-width="34"/>
+    <path d="M206 84H84v344h344V84H318M150 150v212M362 150v212H212M150 150h70M292 150h70" stroke="#ff7a8a" stroke-width="22" stroke-dasharray="1 25"/>
+  </g>
+  <circle cx="256" cy="256" r="88" fill="#ffe278" opacity=".25"/>
+  <g>
+    <rect x="186" y="200" width="140" height="114" rx="14" fill="#4a2508"/>
+    <path d="M194 252v-22a22 22 0 0 1 22-22h80a22 22 0 0 1 22 22v22z" fill="#b5651d"/>
+    <rect x="194" y="258" width="124" height="48" rx="5" fill="#96501a"/>
+    <path d="M210 208h18v98h-18zM284 208h18v98h-18zM194 248h124v13H194z" fill="#ffd23f"/>
+    <rect x="241" y="242" width="30" height="35" rx="6" fill="#fff0a8"/>
+    <circle cx="256" cy="259" r="6" fill="#4a2508"/>
+  </g>
+</svg>

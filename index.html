@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#062f4f">
 <title>Labyrinth-App</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/180.png">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <style>
   :root { --deep: #062f4f; --light: #e9fbff; --gold: #ffd23f; --green: #8df07a; }
   * { box-sizing: border-box; margin: 0; }
@@ -50,6 +54,9 @@
   button:hover { background: #1a75ab; }
   button.primary { background: var(--gold); color: #3a2500; }
   button.primary:hover { background: #ffe073; }
+  .card #version { margin-top: 16px; font-size: 13px; color: #8fb9cc; }
+  #updateButton { width: 100%; margin-top: 16px; background: #35b96b; color: #04231a; font-size: 17px; }
+  #updateButton:hover { background: #4ccf81; }
   #enemySwitch { display: flex; align-items: center; justify-content: space-between; width: 100%; margin-top: 18px; background: #0c4a77; font-size: 17px; }
   #enemySwitch i { position: relative; width: 52px; height: 30px; border-radius: 15px; background: #52718a; transition: background .15s; }
   #enemySwitch i::after { content: ""; position: absolute; left: 3px; top: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .15s; }
@@ -57,7 +64,7 @@
   #enemySwitch[aria-checked="true"] i::after { transform: translateX(22px); }
   button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
   @media (max-width: 520px) { .player { font-size: 17px; } .level { font-size: 13px; } .level b { font-size: 16px; } }
-  @media (max-height: 420px) { header { min-height: 46px; padding: 1px 14px; } .card { padding: 16px 24px; } h1 { font-size: 27px; } .card p { margin-top: 6px; } .actions { margin-top: 12px; } }
+  @media (max-height: 420px) { header { min-height: 46px; padding: 1px 14px; } .card { padding: 16px 24px; } h1 { font-size: 27px; } .card p { margin-top: 6px; } .actions { margin-top: 12px; } .card #version { margin-top: 8px; } }
 </style>
 </head>
 <body>
@@ -81,8 +88,10 @@
     <h1 id="title"></h1>
     <p id="text"></p>
     <p id="hint" class="small"></p>
+    <button id="updateButton" hidden>Neue Version da: jetzt aktualisieren</button>
     <button id="enemySwitch" role="switch"><span>Haie und Quallen</span><i></i></button>
     <div class="actions" id="actions"></div>
+    <p id="version"></p>
   </div>
 </div>
 
@@ -286,6 +295,7 @@ function step(game, dt) {
 
 <script id="ui">
 "use strict";
+const VERSION = "1.2.0 · 2026-12-31 · 20bff46"; // filled in by scripts/deploy.mjs
 const $ = id => document.getElementById(id);
 const canvas = $("canvas"), ctx = canvas.getContext("2d"), reefCanvas = document.createElement("canvas");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -320,7 +330,8 @@ function showCard(title, text, hint, actions) {
     return button;
   }));
   $("overlay").classList.toggle("celebration", state === "levelComplete");
-  $("enemySwitch").hidden = state !== "menu";
+  $("enemySwitch").hidden = $("version").hidden = state !== "menu";
+  $("updateButton").hidden = state !== "menu" || !updates.ready;
   $("overlay").hidden = false;
   $("actions").firstChild.focus({ preventScroll: true });
 }
@@ -558,6 +569,38 @@ $("pauseButton").onclick = pause;
 document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
 addEventListener("blur", pause);
 
+/* ---------- Updates ---------- */
+// sw.js keeps the game on the device. The menu offers a new version once it's downloaded,
+// so a running game is never interrupted.
+const updates = { registration: null, ready: false };
+function offerUpdate() {
+  updates.ready = true;
+  $("updateButton").hidden = state !== "menu";
+}
+async function watchForUpdates() {
+  if (VERSION === "dev" || !navigator.serviceWorker) return; // while developing, always use the files as they are
+  const registration = updates.registration = await navigator.serviceWorker.register("sw.js", { updateViaCache: "none" });
+  const watch = worker => worker?.addEventListener("statechange", () => {
+    if (worker.state === "installed" && registration.active) offerUpdate(); // without an active one it's the first visit
+  });
+  if (registration.waiting) offerUpdate();
+  watch(registration.installing);
+  registration.addEventListener("updatefound", () => watch(registration.installing));
+  // Browsers look for a new version when the game starts. An installed app often stays open
+  // in the background for days, so also look each time the player comes back.
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) registration.update().catch(() => { /* no internet: there's always a next time */ });
+  });
+}
+$("updateButton").onclick = () => {
+  const waiting = updates.registration.waiting;
+  if (!waiting) return location.reload();
+  $("updateButton").disabled = true;
+  waiting.addEventListener("statechange", () => { if (waiting.state === "activated") location.reload(); });
+  waiting.postMessage("update");
+};
+$("version").textContent = "Version " + VERSION;
+
 /* ---------- Drawing ---------- */
 function updateView() {
   const w = $("board").clientWidth, h = $("board").clientHeight, dpr = Math.min(devicePixelRatio || 1, 3);
@@ -775,6 +818,7 @@ function frame(now) {
 }
 showMenu();
 requestAnimationFrame(frame);
+watchForUpdates().catch(() => { /* the game also works without its offline copy */ });
 </script>
 </body>
 </html>
