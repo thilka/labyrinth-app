@@ -2,8 +2,8 @@
 
 A maze game in German for children aged 10 to 12. Play it here: **https://thilka.github.io/labyrinth-app/**
 
-Dive through the coral reef and collect as many treasure chests as you can, alone
-or with two players on one keyboard. It also works on phones and tablets by swiping.
+Collect as many treasures as you can without getting caught. There are 13 sceneries: help
+the mouse find cheese, the knight find crowns, or the diver find treasure chests. Play alone or with two players on one keyboard. It also works on phones and tablets by swiping.
 
 On a phone, add it to the home screen. It then works without internet too, and the menu
 tells you when there's a new version.

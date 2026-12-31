@@ -1,7 +1,7 @@
 {
   "name": "Labyrinth-App",
   "short_name": "Labyrinth",
-  "description": "Sammle Schatztruhen im Korallenriff",
+  "description": "Sammle Schätze im Labyrinth",
   "lang": "de",
   "start_url": "./",
   "scope": "./",

@@ -39,7 +39,8 @@
   #banner {
     position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%);
     padding: 12px 26px; border-radius: 16px; background: rgba(3, 28, 48, .88);
-    font-size: 26px; font-weight: 700; text-align: center; pointer-events: none; opacity: 0; transition: opacity .3s;
+    width: max-content; max-width: 92%; white-space: pre-line; line-height: 1.3;
+    font-size: 24px; font-weight: 700; text-align: center; pointer-events: none; opacity: 0; transition: opacity .3s;
   }
   #banner.visible { opacity: 1; }
   #overlay { position: fixed; inset: 0; display: flex; padding: 16px; overflow: auto; background: rgba(3, 28, 48, .6); }
@@ -89,7 +90,7 @@
     <p id="text"></p>
     <p id="hint" class="small"></p>
     <button id="updateButton" hidden>Neue Version da: jetzt aktualisieren</button>
-    <button id="enemySwitch" role="switch"><span>Haie und Quallen</span><i></i></button>
+    <button id="enemySwitch" role="switch"><span>Gegner</span><i></i></button>
     <div class="actions" id="actions"></div>
     <p id="version"></p>
   </div>
@@ -101,7 +102,7 @@ const DIRECTIONS = [
   { dx: 0, dy: -1 }, { dx: 1, dy: 0 }, { dx: 0, dy: 1 }, { dx: -1, dy: 0 },
 ];
 const UP = 0, RIGHT = 1, DOWN = 2, LEFT = 3;
-const MAX_LIVES = 3, SHIELD_SECONDS = 2, DIVER_SPEED = 4.4;
+const MAX_LIVES = 3, SHIELD_SECONDS = 2, PLAYER_SPEED = 4.4;
 const opposite = d => (d + 2) % 4;
 
 // All the knobs for tuning the difficulty.
@@ -110,9 +111,9 @@ function levelConfig(level) {
   return {
     longSide: Math.min(11 + 2 * step, 19),
     shortSide: Math.min(9 + 2 * step, 13),
-    chests: Math.min(4 + level, 16),
+    treasures: Math.min(4 + level, 16),
     enemies: Math.min(1 + Math.floor(level / 2), 8),
-    speed: Math.min(1.8 + 0.12 * (level - 1), 3.6), // always slower than the diver
+    speed: Math.min(1.8 + 0.12 * (level - 1), 3.6), // always slower than the players
   };
 }
 
@@ -170,7 +171,7 @@ function distances(maze, starts) {
 function createGame(playerCount, portrait = false, withEnemies = true, random = Math.random) {
   const game = {
     level: 0, random, withEnemies, over: false,
-    players: Array.from({ length: playerCount }, (_, index) => ({ index, chests: 0, lives: MAX_LIVES })),
+    players: Array.from({ length: playerCount }, (_, index) => ({ index, treasures: 0, lives: MAX_LIVES })),
   };
   nextLevel(game, portrait);
   return game;
@@ -197,19 +198,19 @@ function nextLevel(game, portrait) {
   for (let y = 0; y < maze.height; y++) for (let x = 0; x < maze.width; x++) cells.push({ x, y, dist: dist[y][x] });
   const shuffle = list => list.map(c => [random(), c]).sort((a, b) => a[0] - b[0]).map(pair => pair[1]);
 
-  // Spread the chests: out of six candidates, take the cell farthest from the other chests.
-  game.chests = [];
+  // Spread the treasures: out of six candidates, take the cell farthest from the other treasures.
+  game.treasures = [];
   let spots = shuffle(cells.filter(c => c.dist >= 3));
-  while (game.chests.length < config.chests) {
-    const gap = c => Math.min(99, ...game.chests.map(t => Math.abs(t.x - c.x) + Math.abs(t.y - c.y)));
+  while (game.treasures.length < config.treasures) {
+    const gap = c => Math.min(99, ...game.treasures.map(t => Math.abs(t.x - c.x) + Math.abs(t.y - c.y)));
     const best = spots.slice(0, 6).reduce((a, b) => (gap(b) > gap(a) ? b : a));
-    game.chests.push({ x: best.x, y: best.y });
+    game.treasures.push({ x: best.x, y: best.y });
     spots = shuffle(spots.filter(c => c !== best));
   }
-  // Enemies start in the half of the maze farthest from the divers.
+  // Enemies start in the half of the maze farthest from the players.
   const far = shuffle([...cells].sort((a, b) => b.dist - a.dist).slice(0, Math.floor(cells.length / 2)));
   game.enemies = far.slice(0, game.withEnemies ? config.enemies : 0).map((c, i) => ({
-    x: c.x, y: c.y, t: 0, dir: null, facing: RIGHT, kind: i % 2 ? "jellyfish" : "shark", speed: config.speed,
+    x: c.x, y: c.y, t: 0, dir: null, facing: RIGHT, kind: i, speed: config.speed,
   }));
 }
 
@@ -264,22 +265,22 @@ function step(game, dt) {
       return options[Math.floor(game.random() * options.length)];
     });
   }
-  // Random order, so nobody has an advantage when both divers arrive at the same time.
+  // Random order, so nobody has an advantage when both players arrive at the same time.
   const active = game.players.filter(p => p.lives > 0);
   if (game.random() < 0.5) active.reverse();
   for (const p of active) {
     p.shield = Math.max(0, p.shield - dt);
-    move(p, DIVER_SPEED * dt, () => {
+    move(p, PLAYER_SPEED * dt, () => {
       const free = open[p.y][p.x];
       if (p.wanted !== null && free[p.wanted]) return p.wanted;
       return p.dir !== null && free[p.dir] ? p.dir : null;
     });
     const pos = positionOf(p);
     const isNear = (other, limit) => Math.hypot(pos.x - other.x, pos.y - other.y) < limit;
-    const before = game.chests.length;
-    game.chests = game.chests.filter(c => !isNear(c, 0.45));
-    p.chests += before - game.chests.length;
-    if (game.chests.length < before) game.events.push("chest");
+    const before = game.treasures.length;
+    game.treasures = game.treasures.filter(c => !isNear(c, 0.45));
+    p.treasures += before - game.treasures.length;
+    if (game.treasures.length < before) game.events.push("treasure");
     const attacker = p.shield === 0 && game.enemies.find(e => isNear(positionOf(e), 0.55));
     if (attacker) {
       p.lives--;
@@ -289,15 +290,17 @@ function step(game, dt) {
     }
   }
   if (game.players.length && game.players.every(p => p.lives === 0)) game.over = true;
-  else if (!game.chests.length) game.levelComplete = true;
+  else if (!game.treasures.length) game.levelComplete = true;
 }
 </script>
 
+<script src="scenes.js"></script>
+
 <script id="ui">
 "use strict";
-const VERSION = "1.2.0 · 2026-12-31 · 20bff46"; // filled in by scripts/deploy.mjs
+const VERSION = "1.3.0 · 2026-12-31 · 9754d56"; // filled in by scripts/deploy.mjs
 const $ = id => document.getElementById(id);
-const canvas = $("canvas"), ctx = canvas.getContext("2d"), reefCanvas = document.createElement("canvas");
+const canvas = $("canvas"), ctx = canvas.getContext("2d"), landscape = document.createElement("canvas");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const PLAYER_COLORS = ["#ffd23f", "#8df07a"], PLAYER_NAMES = ["Gelb", "Grün"];
 let withEnemies = load("enemies") !== "off";
@@ -310,11 +313,17 @@ function load(key) { try { return localStorage.getItem("labyrinth." + key); } ca
 function save(key, value) { try { localStorage.setItem("labyrinth." + key, value); } catch { /* see above */ } }
 
 function updateBest() { // you can't lose without enemies, so those games don't count
-  if (!game.withEnemies || game.players.length !== 1 || game.players[0].chests <= best) return;
-  best = game.players[0].chests;
+  if (!game.withEnemies || game.players.length !== 1 || game.players[0].treasures <= best) return;
+  best = game.players[0].treasures;
   save("best", best);
 }
-const chestText = n => (n === 1 ? "1 Truhe" : n + " Truhen");
+const treasureText = n => (n === 1 ? "1 Schatz" : n + " Schätze");
+// Every game goes through all sceneries in a new order, one per level, then starts over.
+let sceneOrder = SCENES;
+const shuffleScenes = () => { sceneOrder = SCENES.map(scene => [Math.random(), scene]).sort((a, b) => a[0] - b[0]).map(pair => pair[1]); };
+const sceneOf = level => sceneOrder[(level - 1) % sceneOrder.length];
+const levelTitle = () => `Level ${game.level} · ${sceneOf(game.level).name}`;
+const levelGoal = () => `\n${sceneOf(game.level).treasure.goal}`;
 const isPortrait = () => $("board").clientHeight > $("board").clientWidth;
 
 /* ---------- Menus ---------- */
@@ -339,14 +348,15 @@ function showMenu() {
   state = "menu";
   $("hud").style.visibility = "hidden";
   hideBanner();
-  game = createGame(0, isPortrait(), withEnemies); // a reef without divers as the backdrop
+  shuffleScenes();
+  game = createGame(0, isPortrait(), withEnemies); // a level without players as the backdrop
   const touchOnly = !matchMedia("(any-pointer: fine)").matches;
-  const actions = [["Allein tauchen", () => startGame(1)]];
-  if (!touchOnly) actions.push(["Zu zweit tauchen", () => startGame(2)]);
+  const actions = [["Allein spielen", () => startGame(1)]];
+  if (!touchOnly) actions.push(["Zu zweit spielen", () => startGame(2)]);
   showCard("Labyrinth-App",
-    (withEnemies ? "Sammle möglichst viele Schatztruhen und weiche Haien und Quallen aus!"
-      : "Sammle in Ruhe möglichst viele Schatztruhen! Ohne Gegner zählt kein Rekord.") + (withEnemies && best ? "\nDein Rekord: " + chestText(best) : ""),
-    touchOnly ? "Wische in die Richtung, in die du schwimmen willst."
+    (withEnemies ? "Sammle möglichst viele Schätze und lass dich nicht erwischen!"
+      : "Sammle in Ruhe möglichst viele Schätze! Ohne Gegner zählt kein Rekord.") + (withEnemies && best ? "\nDein Rekord: " + treasureText(best) : ""),
+    touchOnly ? "Wische in die Richtung, in die du willst."
       : "Allein: Pfeiltasten, WASD oder wischen\nZu zweit: Gelb mit WASD, Grün mit den Pfeiltasten\nPause: P · Ton an/aus: M", actions);
 }
 $("enemySwitch").setAttribute("aria-checked", withEnemies);
@@ -359,63 +369,64 @@ $("enemySwitch").onclick = () => {
 };
 function startGame(playerCount) {
   bestBefore = best;
+  shuffleScenes();
   $("hud").style.visibility = "visible";
   game = createGame(playerCount, isPortrait(), withEnemies);
   resume();
-  showBanner("Riff 1");
+  showBanner(levelTitle() + levelGoal());
 }
 function pause() {
   if (state !== "playing") return;
   state = "paused";
-  showCard("Pause", "Deine Schätze laufen nicht weg.", "", [["Weiter tauchen", resume], leaveAction()]);
+  showCard("Pause", "Deine Schätze laufen nicht weg.", "", [["Weiterspielen", resume], leaveAction()]);
 }
 function resume() { wakeAudio(); state = "playing"; $("overlay").hidden = true; document.activeElement?.blur(); }
 // Without enemies a game never ends by itself, so leaving it shows the result.
-function leaveAction() { return game.withEnemies ? ["Zum Menü", showMenu] : ["Auftauchen", showGameOver]; }
+function leaveAction() { return game.withEnemies ? ["Zum Menü", showMenu] : ["Beenden", showGameOver]; }
 function showCaught() {
   state = "caught";
   hideBanner();
   const twoPlayers = game.players.length === 2;
   const text = game.hits.map(({ index, kind, lives }) => {
     const who = twoPlayers ? PLAYER_NAMES[index] : "dich", rest = lives === 0 ? `${PLAYER_NAMES[index]} ist raus.` : `Noch ${lives} Leben.`;
-    return (kind === "shark" ? `Ein Hai hat ${who} gefressen!` : `Eine Qualle hat ${who} gestochen!`) + " " + rest;
+    return enemyLook(kind).caught(who) + " " + rest;
   }).join("\n");
-  showCard("Erwischt!", text, "", [["Weiter tauchen", resume]]);
+  showCard("Erwischt!", text, "", [["Weiterspielen", resume]]);
 }
 function showLevelComplete() {
   state = "levelComplete";
   Object.assign(fireworks, { rockets: [], sparks: [], delay: 0 });
   hideBanner();
   const [a, b] = game.players;
-  showCard(`Riff ${game.level} geschafft!`,
-    b ? `Gelb: ${chestText(a.chests)} · Grün: ${chestText(b.chests)}` : `Du hast schon ${chestText(a.chests)}.`, "",
-    [[`Riff ${game.level + 1} starten`, startNextLevel], leaveAction()]);
+  showCard(`Level ${game.level} geschafft!`,
+    b ? `Gelb: ${treasureText(a.treasures)} · Grün: ${treasureText(b.treasures)}` : `Du hast schon ${treasureText(a.treasures)}.`,
+    `Als Nächstes: ${sceneOf(game.level + 1).name}`, [[`Level ${game.level + 1} starten`, startNextLevel], leaveAction()]);
 }
 function startNextLevel() {
   nextLevel(game, isPortrait());
   resume();
-  showBanner("Riff " + game.level + (game.extraLife ? " · Extraleben!" : ""));
+  showBanner(levelTitle() + levelGoal() + (game.extraLife ? "\nExtraleben!" : ""));
 }
 function showGameOver() {
   state = "gameOver";
   const [a, b] = game.players;
   let title, text;
   if (b) {
-    title = a.chests === b.chests ? "Unentschieden!" : PLAYER_NAMES[a.chests > b.chests ? 0 : 1] + " gewinnt!";
-    text = `Gelb: ${chestText(a.chests)}\nGrün: ${chestText(b.chests)}`;
+    title = a.treasures === b.treasures ? "Unentschieden!" : PLAYER_NAMES[a.treasures > b.treasures ? 0 : 1] + " gewinnt!";
+    text = `Gelb: ${treasureText(a.treasures)}\nGrün: ${treasureText(b.treasures)}`;
   } else {
-    const isNewBest = game.withEnemies && a.chests > bestBefore;
-    title = isNewBest ? "Neuer Rekord!" : "Aufgetaucht!";
-    text = `Du hast ${chestText(a.chests)} gesammelt und Riff ${game.level} erreicht.` + (isNewBest || !game.withEnemies ? "" : "\nDein Rekord: " + chestText(best));
+    const isNewBest = game.withEnemies && a.treasures > bestBefore;
+    title = isNewBest ? "Neuer Rekord!" : "Spiel vorbei!";
+    text = `Du hast ${treasureText(a.treasures)} gesammelt und Level ${game.level} erreicht.` + (isNewBest || !game.withEnemies ? "" : "\nDein Rekord: " + treasureText(best));
   }
   const playerCount = game.players.length;
-  showCard(title, text, "", [["Nochmal tauchen", () => startGame(playerCount)], ["Zum Menü", showMenu]]);
+  showCard(title, text, "", [["Nochmal spielen", () => startGame(playerCount)], ["Zum Menü", showMenu]]);
 }
 function showBanner(text) {
   $("banner").textContent = text;
   $("banner").classList.add("visible");
   clearTimeout(bannerTimer);
-  bannerTimer = setTimeout(hideBanner, 1200);
+  bannerTimer = setTimeout(hideBanner, 1800);
 }
 function hideBanner() { $("banner").classList.remove("visible"); }
 function setHtml(el, html) { if (el.dataset.current !== html) { el.dataset.current = html; el.innerHTML = html; } }
@@ -426,13 +437,13 @@ function updateHud() {
     if (!p) continue;
     el.classList.toggle("out", p.lives === 0);
     const hearts = game.withEnemies ? `<span class="hearts" aria-label="${p.lives} Leben">${"♥".repeat(p.lives)}${"♡".repeat(MAX_LIVES - p.lives)}</span>` : "";
-    setHtml(el, `${hearts}<span>${chestText(p.chests)}</span>`);
+    setHtml(el, `${hearts}<span>${treasureText(p.treasures)}</span>`);
   }
-  setHtml($("level"), `<b>Riff ${game.level}</b>noch ${game.chests.length}`);
+  setHtml($("level"), `<b>Level ${game.level}</b>noch ${game.treasures.length}`);
 }
 
 /* ---------- Sound (synthesized in the browser, no files) ---------- */
-const audio = { ctx: null, output: null, muted: load("sound") === "off", nextBubbles: 0 };
+const audio = { ctx: null, output: null, muted: load("sound") === "off", nextAmbience: 0 };
 // iPhones silence web audio when the silent switch is on, unless the page asks for "playback" (iOS 16.4+).
 // That stops music from other apps, so muting the game gives it up again.
 function updateAudioSession() {
@@ -467,13 +478,6 @@ function playTone({ type = "sine", from, to = from, delay = 0, duration, volume,
   gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
   osc.connect(gain).connect(target);
   osc.start(t); osc.stop(t + duration + 0.02);
-}
-function playBubbles() { // a small group of rising air bubbles
-  const count = 2 + Math.floor(Math.random() * 5);
-  for (let i = 0; i < count; i++) {
-    const from = 180 + Math.random() * 320;
-    playTone({ from, to: from * (1.8 + Math.random()), delay: i * 0.09 + Math.random() * 0.05, duration: 0.07 + Math.random() * 0.09, volume: 0.03 + Math.random() * 0.04 });
-  }
 }
 function playTada() {
   for (const from of [392, 523]) playTone({ type: "triangle", from, duration: 0.13, volume: 0.1 });
@@ -528,10 +532,10 @@ function playBang() {
 }
 function playGameSounds(dt) {
   if (!canPlay()) return;
-  if (game.events.includes("chest")) playTada();
+  if (game.events.includes("treasure")) playTada();
   if (game.events.includes("hit")) playEaten();
-  audio.nextBubbles -= dt;
-  if (audio.nextBubbles <= 0) { playBubbles(); audio.nextBubbles = 0.7 + Math.random() * 1.6; }
+  audio.nextAmbience -= dt;
+  if (audio.nextAmbience <= 0) { sceneOf(game.level).ambience(); audio.nextAmbience = 0.7 + Math.random() * 1.6; }
 }
 $("muteButton").setAttribute("aria-pressed", audio.muted);
 $("muteButton").onclick = () => { toggleMute(); $("muteButton").blur(); };
@@ -609,30 +613,23 @@ function updateView() {
   painted = { maze, size };
   const cell = Math.max(1, Math.min((w - 8) / (maze.width + 0.3), (h - 8) / (maze.height + 0.3)));
   view = { cell, dpr, x: (w - cell * maze.width) / 2, y: (h - cell * maze.height) / 2 };
-  for (const c of [canvas, reefCanvas]) { c.width = w * dpr; c.height = h * dpr; }
-  paintReef(w, h);
+  for (const c of [canvas, landscape]) { c.width = w * dpr; c.height = h * dpr; }
+  paintLandscape(w, h);
 }
 function useCellUnits(c) { // from here on 1 unit = 1 cell, with cell centers at x + 0.5
   c.setTransform(view.dpr * view.cell, 0, 0, view.dpr * view.cell, view.dpr * view.x, view.dpr * view.y);
 }
-function circle(c, x, y, r, color) { c.fillStyle = color; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); }
-function oval(c, x, y, rx, ry, color) { c.fillStyle = color; c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0, 7); c.fill(); }
-function polygon(c, color, ...points) {
-  c.fillStyle = color; c.beginPath();
-  points.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
-  c.closePath(); c.fill();
-}
-
-function paintReef(w, h) {
-  const c = reefCanvas.getContext("2d"), { maze } = game;
+function paintLandscape(w, h) {
+  const c = landscape.getContext("2d"), { maze } = game, scene = sceneOf(game.level);
   c.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
   c.fillStyle = "#062f4f"; c.fillRect(0, 0, w, h);
   useCellUnits(c);
-  const water = c.createLinearGradient(0, 0, 0, maze.height);
-  water.addColorStop(0, "#1b86ab"); water.addColorStop(1, "#0d5583");
-  c.fillStyle = water; c.fillRect(0, 0, maze.width, maze.height);
-  for (let i = 0; i < maze.width * maze.height * 2; i++) // grains of sand
-    circle(c, Math.random() * maze.width, Math.random() * maze.height, 0.012 + Math.random() * 0.02, "rgba(220,245,255,.22)");
+  const ground = c.createLinearGradient(0, 0, 0, maze.height);
+  scene.ground.forEach((color, i) => ground.addColorStop(i, color));
+  c.fillStyle = ground; c.fillRect(0, 0, maze.width, maze.height);
+  c.save(); c.beginPath(); c.rect(0, 0, maze.width, maze.height); c.clip();
+  scene.details(c, maze);
+  c.restore();
 
   const walls = [];
   for (let y = 0; y < maze.height; y++) for (let x = 0; x < maze.width; x++) {
@@ -642,100 +639,38 @@ function paintReef(w, h) {
     if (y === maze.height - 1) walls.push([x, y + 1, x + 1, y + 1]);
     if (x === maze.width - 1) walls.push([x + 1, y, x + 1, y + 1]);
   }
-  c.lineCap = "round";
-  const strokeWalls = (thickness, color, offset) => {
-    c.lineWidth = thickness; c.strokeStyle = color; c.beginPath();
-    for (const [x1, y1, x2, y2] of walls) { c.moveTo(x1, y1 + offset); c.lineTo(x2, y2 + offset); }
-    c.stroke();
-  };
-  strokeWalls(0.25, "rgba(2,25,45,.45)", 0.06);
-  strokeWalls(0.2, "#a83262", 0);
-  // Coral knobs; the color changes in large patches across the reef.
-  const palettes = [["#ff7a8a", "#ffb3b0"], ["#ff935c", "#ffc79a"], ["#e667a8", "#ffa9d3"]];
-  for (const [x1, y1, x2, y2] of walls) for (let i = 0; i < 6; i++) {
-    const t = (i + Math.random() * 0.6) / 5.6, jitter = () => (Math.random() - 0.5) * 0.07;
-    const x = x1 + (x2 - x1) * t + jitter(), y = y1 + (y2 - y1) * t + jitter(), r = 0.06 + Math.random() * 0.045;
-    const [base, highlight] = palettes[Math.floor((Math.sin(x * 0.7) + Math.cos(y * 0.6 + x * 0.3) + 2) * 0.74) % 3];
-    circle(c, x, y, r, base);
-    circle(c, x - r * 0.3, y - r * 0.35, r * 0.35, highlight);
-  }
+  scene.walls(c, walls);
 }
 
-function drawChest(chest) {
+function drawTreasure(t) {
   ctx.save();
-  ctx.translate(chest.x + 0.5, chest.y + 0.5 + (reducedMotion.matches ? 0 : Math.sin(time * 2.5 + chest.x + chest.y) * 0.025));
-  circle(ctx, 0, 0, 0.36, "rgba(255,226,120,.2)");
-  const box = (x, y, w, h, r, color) => { ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill(); };
-  box(-0.27, -0.21, 0.54, 0.44, 0.05, "#4a2508");
-  box(-0.24, -0.18, 0.48, 0.17, [0.09, 0.09, 0, 0], "#b5651d");
-  box(-0.24, 0.02, 0.48, 0.18, 0.02, "#96501a");
-  for (const x of [-0.18, 0.11]) box(x, -0.18, 0.07, 0.38, 0, "#ffd23f");
-  box(-0.24, -0.02, 0.48, 0.05, 0, "#ffd23f");
-  box(-0.055, -0.04, 0.11, 0.13, 0.02, "#fff0a8");
-  circle(ctx, 0, 0.02, 0.022, "#4a2508");
+  ctx.translate(t.x + 0.5, t.y + 0.5 + (reducedMotion.matches ? 0 : Math.sin(time * 2.5 + t.x + t.y) * 0.025));
+  circle(ctx, 0, 0, 0.36, "rgba(255,226,120,.28)");
+  sceneOf(game.level).treasure.draw(ctx);
   ctx.restore();
 }
-function orient(actor) { // sprites are always drawn facing right
+const enemyLook = kind => { const { enemies } = sceneOf(game.level); return enemies[kind % enemies.length]; };
+function drawActor(actor, look, options) { // figures are always drawn looking right
   const pos = positionOf(actor);
+  if (actor.facing === LEFT || actor.facing === RIGHT) actor.mirrored = actor.facing === LEFT;
+  ctx.save();
   ctx.translate(pos.x + 0.5, pos.y + 0.5);
-  if (actor.facing === LEFT) ctx.scale(-1, 1);
+  if (!look.turns && !look.floats) oval(ctx, 0, 0.36, 0.25, 0.06, "rgba(0,0,0,.25)"); // shadow
+  if (!look.turns) { if (actor.mirrored) ctx.scale(-1, 1); }
+  else if (actor.facing === LEFT) ctx.scale(-1, 1);
   else if (actor.facing !== RIGHT) ctx.rotate(actor.facing === DOWN ? Math.PI / 2 : -Math.PI / 2);
+  look.draw(ctx, { moving: actor.dir !== null, ...options });
+  ctx.restore();
 }
-function drawDiver(p) {
+function drawPlayer(p) {
   if (p.lives === 0) return;
-  ctx.save();
-  orient(p);
-  if (p.shield > 0) {
-    ctx.strokeStyle = `rgba(255,255,255,${0.55 + 0.35 * Math.sin(time * 9)})`; ctx.lineWidth = 0.04;
-    ctx.beginPath(); ctx.arc(0, 0, 0.4, 0, 7); ctx.stroke();
+  drawActor(p, sceneOf(game.level).hero, { color: PLAYER_COLORS[p.index], time });
+  if (p.shield === 0) return;
+  const pos = positionOf(p);
+  for (const [width, color] of [[0.08, "rgba(20,40,60,.45)"], [0.04, `rgba(255,255,255,${0.6 + 0.4 * Math.sin(time * 9)})`]]) {
+    ctx.strokeStyle = color; ctx.lineWidth = width;
+    ctx.beginPath(); ctx.arc(pos.x + 0.5, pos.y + 0.5, 0.44, 0, 7); ctx.stroke();
   }
-  const color = PLAYER_COLORS[p.index], kick = Math.sin(time * (p.dir === null ? 3 : 13)) * 0.06;
-  for (const [y, k] of [[-0.05, kick], [0.07, -kick]]) { // legs and fins
-    ctx.strokeStyle = "#10283a"; ctx.lineWidth = 0.08; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(-0.08, y); ctx.lineTo(-0.23, y + k); ctx.stroke();
-    polygon(ctx, color, [-0.22, y + k - 0.03], [-0.38, y + k * 1.8 - 0.07], [-0.38, y + k * 1.8 + 0.07], [-0.22, y + k + 0.03]);
-  }
-  oval(ctx, -0.02, -0.13, 0.14, 0.06, "#dfe9ee"); // air tank
-  oval(ctx, 0, 0.01, 0.18, 0.11, "#10283a");
-  oval(ctx, 0.01, 0.01, 0.13, 0.075, color);
-  circle(ctx, 0.2, 0, 0.12, "#10283a");
-  circle(ctx, 0.21, 0.005, 0.095, "#ffd2a8");
-  ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(0.2, -0.075, 0.12, 0.11, 0.03); ctx.fill(); // mask
-  ctx.fillStyle = "#d8f6ff"; ctx.beginPath(); ctx.roundRect(0.225, -0.055, 0.08, 0.07, 0.02); ctx.fill();
-  circle(ctx, 0.275, -0.02, 0.018, "#10283a");
-  ctx.restore();
-}
-function drawShark(e) {
-  ctx.save();
-  orient(e);
-  const wag = Math.sin(time * 8 + e.speed) * 0.05;
-  polygon(ctx, "#5d7384", [-0.2, 0], [-0.4, -0.16 + wag], [-0.33, wag], [-0.4, 0.13 + wag]);
-  polygon(ctx, "#5d7384", [-0.08, -0.1], [-0.05, -0.29], [0.09, -0.1]);
-  oval(ctx, 0.03, 0, 0.33, 0.145, "#7d95a6");
-  oval(ctx, 0.05, 0.06, 0.26, 0.075, "#eef5f8");
-  polygon(ctx, "#5d7384", [0, 0.05], [-0.1, 0.2], [0.09, 0.07]);
-  polygon(ctx, "#7a1f2e", [0.31, 0.03], [0.16, 0.05], [0.24, 0.1]);
-  polygon(ctx, "#fff", [0.28, 0.036], [0.24, 0.043], [0.255, 0.075]);
-  polygon(ctx, "#fff", [0.23, 0.044], [0.19, 0.049], [0.215, 0.075]);
-  circle(ctx, 0.2, -0.045, 0.032, "#fff");
-  circle(ctx, 0.21, -0.04, 0.018, "#111");
-  ctx.strokeStyle = "#33454f"; ctx.lineWidth = 0.022; ctx.beginPath(); ctx.moveTo(0.15, -0.1); ctx.lineTo(0.24, -0.07); ctx.stroke();
-  ctx.restore();
-}
-function drawJellyfish(e) {
-  const pos = positionOf(e), pulse = Math.sin(time * 5 + e.speed) * 0.025;
-  ctx.save();
-  ctx.translate(pos.x + 0.5, pos.y + 0.5);
-  ctx.strokeStyle = "#d9b8ff"; ctx.lineWidth = 0.04; ctx.lineCap = "round";
-  for (let i = -2; i <= 2; i++) { // tentacles
-    ctx.beginPath(); ctx.moveTo(i * 0.09, 0);
-    ctx.quadraticCurveTo(i * 0.09 + Math.sin(time * 5 + i) * 0.08, 0.15, i * 0.1 + Math.sin(time * 5 + i + 1) * 0.04, 0.3);
-    ctx.stroke();
-  }
-  ctx.fillStyle = "#b388f5"; ctx.strokeStyle = "#f1e4ff"; ctx.lineWidth = 0.03;
-  ctx.beginPath(); ctx.ellipse(0, 0.02, 0.27 + pulse, 0.29 - pulse, 0, Math.PI, 0); ctx.quadraticCurveTo(0, 0.1, -0.27 - pulse, 0.02); ctx.fill(); ctx.stroke();
-  for (const x of [-0.09, 0.09]) { circle(ctx, x, -0.07, 0.04, "#fff"); circle(ctx, x, -0.06, 0.022, "#2a1245"); }
-  ctx.restore();
 }
 /* Fireworks: rockets rise and burst into sparks. Measured in CSS pixels. */
 const fireworks = { rockets: [], sparks: [], delay: 0 };
@@ -769,7 +704,7 @@ function drawFireworks(dt) {
     return (s.life -= dt / s.duration) > 0;
   });
   ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
-  ctx.fillStyle = "rgba(3,24,44,.72)"; ctx.fillRect(0, 0, w, h); // darken the reef so the sparks glow
+  ctx.fillStyle = "rgba(3,24,44,.72)"; ctx.fillRect(0, 0, w, h); // darken the landscape so the sparks glow
   ctx.lineCap = "round";
   for (const r of fireworks.rockets) {
     ctx.strokeStyle = r.color; ctx.lineWidth = 4;
@@ -785,16 +720,19 @@ function drawFireworks(dt) {
 function draw() {
   updateView();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.drawImage(reefCanvas, 0, 0);
+  ctx.drawImage(landscape, 0, 0);
   useCellUnits(ctx);
-  const { width, height } = game.maze;
-  if (!reducedMotion.matches) for (let i = 0; i < 14; i++) { // air bubbles
-    const y = height - ((time * (0.35 + (i % 4) * 0.12) + i * 1.7) % height);
-    circle(ctx, ((i * 0.618) % 1) * width + Math.sin(time + i) * 0.15, y, 0.04 + (i % 3) * 0.02, "rgba(225,250,255,.22)");
+  const { motion } = sceneOf(game.level);
+  if (motion && !reducedMotion.matches) {
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 0, game.maze.width, game.maze.height); ctx.clip();
+    motion(ctx, game.maze, time);
+    ctx.restore();
   }
-  game.chests.forEach(drawChest);
-  game.players.forEach(drawDiver);
-  game.enemies.forEach(e => (e.kind === "shark" ? drawShark(e) : drawJellyfish(e)));
+  game.treasures.forEach(drawTreasure);
+  game.players.forEach(drawPlayer);
+  // The offset keeps enemies from moving in lockstep
+  game.enemies.forEach(e => drawActor(e, enemyLook(e.kind), { time: time + e.kind * 0.7 }));
 }
 
 function frame(now) {
