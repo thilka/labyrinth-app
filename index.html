@@ -483,13 +483,40 @@ function playEaten() { // a detuned, sinking burp with two bites
     bite.start(t + delay);
   }
 }
-function playBang() { // a dull thump followed by crackling
-  if (!audio.ctx || audio.ctx.state !== "running") return;
-  playTone({ from: 150, to: 45, duration: 0.35, volume: 0.16 });
-  for (let i = 0; i < 6; i++) playTone({ type: "triangle", from: 1500 + Math.random() * 1500, delay: 0.12 + Math.random() * 0.4, duration: 0.04, volume: 0.018 });
+// A burst of noise whose filter glides from one frequency to another while it fades out.
+function playNoise({ filter, from, to = from, delay = 0, duration, volume }) {
+  const { ctx: ac } = audio, t = ac.currentTime + delay;
+  if (!audio.noise) { // one second of white noise, reused for every burst
+    audio.noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+    const samples = audio.noise.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+  }
+  const source = ac.createBufferSource(), shape = ac.createBiquadFilter(), gain = ac.createGain();
+  source.buffer = audio.noise;
+  shape.type = filter;
+  shape.frequency.setValueAtTime(from, t);
+  shape.frequency.exponentialRampToValueAtTime(to, t + duration);
+  gain.gain.setValueAtTime(volume, t);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+  source.connect(shape).connect(gain).connect(audio.output);
+  source.start(t, Math.random() * (1 - duration), duration);
+}
+const canPlay = () => audio.ctx?.state === "running";
+function playWhistle(duration) { // the rocket going up
+  if (canPlay()) playTone({ from: 900, to: 2600, duration, volume: 0.025 });
+}
+// Phone speakers can't play deep notes, so the bang gets its punch from bright noise.
+function playBang() {
+  if (!canPlay()) return;
+  playNoise({ filter: "highpass", from: 2500, duration: 0.06, volume: 0.22 }); // crack
+  playNoise({ filter: "lowpass", from: 6000, to: 400, duration: 0.55, volume: 0.3 }); // boom
+  playTone({ from: 240, to: 60, duration: 0.3, volume: 0.16 });
+  for (let i = 0; i < 16; i++) { // crackling sparks
+    playNoise({ filter: "bandpass", from: 3500 + Math.random() * 4500, delay: 0.15 + Math.random() * 0.8, duration: 0.02 + Math.random() * 0.025, volume: 0.1 + Math.random() * 0.12 });
+  }
 }
 function playGameSounds(dt) {
-  if (!audio.ctx || audio.ctx.state !== "running") return;
+  if (!canPlay()) return;
   if (game.events.includes("chest")) playTada();
   if (game.events.includes("hit")) playEaten();
   audio.nextBubbles -= dt;
@@ -669,17 +696,20 @@ function drawJellyfish(e) {
 }
 /* Fireworks: rockets rise and burst into sparks. Measured in CSS pixels. */
 const fireworks = { rockets: [], sparks: [], delay: 0 };
+const ROCKET_SPEED = 1.1; // board heights per second
 const SPARK_COLORS = ["#ffd23f", "#ff7a8a", "#8df07a", "#7fe3ff", "#e6a8ff", "#ffffff"];
 function drawFireworks(dt) {
   const w = $("board").clientWidth, h = $("board").clientHeight, size = Math.min(w, h);
   const randomColor = () => SPARK_COLORS[Math.floor(Math.random() * SPARK_COLORS.length)];
   fireworks.delay -= dt;
   if (fireworks.delay <= 0) {
-    fireworks.rockets.push({ x: w * (0.12 + Math.random() * 0.76), y: h, targetY: h * (0.12 + Math.random() * 0.33), color: randomColor() });
+    const targetY = h * (0.12 + Math.random() * 0.33);
+    fireworks.rockets.push({ x: w * (0.12 + Math.random() * 0.76), y: h, targetY, color: randomColor() });
+    playWhistle((h - targetY) / (h * ROCKET_SPEED));
     fireworks.delay = reducedMotion.matches ? 2.5 : 0.35 + Math.random() * 0.5;
   }
   fireworks.rockets = fireworks.rockets.filter(r => {
-    r.y -= h * 1.1 * dt;
+    r.y -= h * ROCKET_SPEED * dt;
     if (r.y > r.targetY) return true;
     const secondColor = randomColor();
     for (let i = 0; i < 110; i++) {
