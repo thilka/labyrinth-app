@@ -8,3 +8,4 @@ or with two players on one keyboard. It also works on phones and tablets by swip
 The best score and the settings stay on your device. The game doesn't send anything anywhere.
 
 This repository is updated by a script and only contains the published game.
+It's under the [MIT license](LICENSE).
