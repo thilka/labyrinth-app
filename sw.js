@@ -2,7 +2,7 @@
 // Every version has its own copy. A new version is downloaded in the background and waits
 // until the player agrees to update (see "Updates" in index.html).
 "use strict";
-const VERSION = "1.3.0 · 2026-12-31 · 9754d56"; // filled in by scripts/deploy.mjs
+const VERSION = "1.3.1 · 2026-12-31 · 2c3211a"; // filled in by scripts/deploy.mjs
 const PREFIX = "labyrinth-"; // other apps on the same address have caches of their own
 const CACHE = PREFIX + VERSION;
 const FILES = ["./", "scenes.js", "manifest.webmanifest", "icons/icon.svg", "icons/180.png", "icons/192.png", "icons/512.png"];

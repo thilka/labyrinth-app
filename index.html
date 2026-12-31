@@ -298,7 +298,7 @@ function step(game, dt) {
 
 <script id="ui">
 "use strict";
-const VERSION = "1.3.0 · 2026-12-31 · 9754d56"; // filled in by scripts/deploy.mjs
+const VERSION = "1.3.1 · 2026-12-31 · 2c3211a"; // filled in by scripts/deploy.mjs
 const $ = id => document.getElementById(id);
 const canvas = $("canvas"), ctx = canvas.getContext("2d"), landscape = document.createElement("canvas");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -499,7 +499,7 @@ function playEaten() { // a detuned, sinking burp with two bites
   }
 }
 // A burst of noise whose filter glides from one frequency to another while it fades out.
-function playNoise({ filter, from, to = from, delay = 0, duration, volume }) {
+function playNoise({ filter, from, to = from, delay = 0, duration, volume, target = audio.output }) {
   const { ctx: ac } = audio, t = ac.currentTime + delay;
   if (!audio.noise) { // one second of white noise, reused for every burst
     audio.noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
@@ -513,29 +513,64 @@ function playNoise({ filter, from, to = from, delay = 0, duration, volume }) {
   shape.frequency.exponentialRampToValueAtTime(to, t + duration);
   gain.gain.setValueAtTime(volume, t);
   gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-  source.connect(shape).connect(gain).connect(audio.output);
+  source.connect(shape).connect(gain).connect(target);
   source.start(t, Math.random() * (1 - duration), duration);
 }
 const canPlay = () => audio.ctx?.state === "running";
-function playWhistle(duration) { // the rocket going up
-  if (canPlay()) playTone({ from: 900, to: 2600, duration, volume: 0.025 });
-}
-// Phone speakers can't play deep notes, so the bang gets its punch from bright noise.
-function playBang() {
-  if (!canPlay()) return;
-  playNoise({ filter: "highpass", from: 3500, duration: 0.1, volume: 0.3 }); // crack
-  playNoise({ filter: "bandpass", from: 3800, to: 1300, duration: 0.26, volume: 0.42 }); // short, bright boom
-  playTone({ from: 420, to: 150, duration: 0.1, volume: 0.08 });
-  for (let i = 0; i < 34; i++) { // crackling sparks
-    playNoise({ filter: "highpass", from: 3500 + Math.random() * 4000, delay: 0.1 + Math.random() * 1.1, duration: 0.015 + Math.random() * 0.025, volume: 0.14 + Math.random() * 0.2 });
+const between = (min, max) => min + Math.random() * (max - min);
+// Fireworks come from all over the sky. The limiter keeps overlapping bangs from distorting.
+function fireworksOutput(pan) {
+  const { ctx: ac } = audio;
+  if (!audio.fireworks) {
+    const limiter = ac.createDynamicsCompressor();
+    limiter.threshold.value = -6; limiter.ratio.value = 8; limiter.attack.value = 0.002; limiter.release.value = 0.15;
+    audio.fireworks = ac.createGain();
+    audio.fireworks.gain.value = 0.8;
+    limiter.connect(audio.fireworks).connect(audio.output);
+    audio.fireworks.input = limiter;
   }
+  if (!ac.createStereoPanner) return audio.fireworks.input;
+  const side = ac.createStereoPanner();
+  side.pan.value = pan;
+  side.connect(audio.fireworks.input);
+  return side;
+}
+// Some rockets whistle: a high tone that sinks and flutters. The numbers here and in playPop() were measured on real fireworks.
+function playWhistle() {
+  if (!canPlay() || Math.random() > 0.4) return;
+  const { ctx: ac } = audio, t = ac.currentTime, osc = ac.createOscillator(), gain = ac.createGain();
+  const duration = between(1.1, 1.5), pitch = between(0.96, 1.04), volume = 0.12;
+  osc.frequency.setValueAtTime(4950 * pitch, t);
+  osc.frequency.linearRampToValueAtTime(4050 * pitch, t + duration);
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(volume, t + 0.1);
+  for (let s = 0.15; s < duration; s += 0.05) gain.gain.linearRampToValueAtTime(volume * between(0.55, 1) * 0.22 ** (s / duration), t + s);
+  gain.gain.linearRampToValueAtTime(0, t + duration + 0.1);
+  osc.connect(gain).connect(fireworksOutput(between(-0.8, 0.8)));
+  osc.start(t); osc.stop(t + duration + 0.12);
+}
+// Real bangs are very short and sit in the middle range, so phone speakers can play them too.
+function playPop({ delay = 0, volume, pan }) {
+  const pitch = between(0.8, 1.2), target = fireworksOutput(pan);
+  playNoise({ filter: "lowpass", from: 800 * pitch, to: 420 * pitch, delay, duration: 0.13, volume: 4.4 * volume, target });
+  playNoise({ filter: "highpass", from: 1800, delay, duration: 0.06, volume: 0.05 * volume, target });
+  playNoise({ filter: "lowpass", from: 650 * pitch, to: 350, delay: delay + 0.01, duration: 0.45, volume: 0.3 * volume, target }); // fading echo
+}
+function playBang() { // one bang close by, three far away
+  if (!canPlay()) return;
+  playPop({ volume: between(0.55, 1), pan: between(-0.85, 0.85) });
+  for (let i = 0; i < 3; i++) playPop({ delay: between(0.08, 0.6), volume: between(0.12, 0.6), pan: between(-1, 1) });
 }
 function playGameSounds(dt) {
   if (!canPlay()) return;
   if (game.events.includes("treasure")) playTada();
   if (game.events.includes("hit")) playEaten();
   audio.nextAmbience -= dt;
-  if (audio.nextAmbience <= 0) { sceneOf(game.level).ambience(); audio.nextAmbience = 0.7 + Math.random() * 1.6; }
+  if (audio.nextAmbience <= 0) {
+    const scene = sceneOf(game.level);
+    if (scene.enemySound && game.enemies.length) scene.enemySound(); else scene.ambience();
+    audio.nextAmbience = 0.7 + Math.random() * 1.6;
+  }
 }
 $("muteButton").setAttribute("aria-pressed", audio.muted);
 $("muteButton").onclick = () => { toggleMute(); $("muteButton").blur(); };
@@ -683,7 +718,7 @@ function drawFireworks(dt) {
   if (fireworks.delay <= 0) {
     const targetY = h * (0.12 + Math.random() * 0.33);
     fireworks.rockets.push({ x: w * (0.12 + Math.random() * 0.76), y: h, targetY, color: randomColor() });
-    playWhistle((h - targetY) / (h * ROCKET_SPEED));
+    playWhistle();
     fireworks.delay = reducedMotion.matches ? 2.5 : 0.35 + Math.random() * 0.5;
   }
   fireworks.rockets = fireworks.rockets.filter(r => {

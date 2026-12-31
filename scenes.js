@@ -745,7 +745,8 @@ function drawCheese(c) {
 // hero      the player's figure; it has to show the player's color
 // enemies   at least one; caught(who) says what happened, with who = "dich", "Gelb" or "Grün"
 // treasure  what to collect; goal is shown when the level starts
-// ambience  a quiet sound, played every one or two seconds
+// ambience  a quiet sound, played every one or two seconds; must not come from the enemies
+// enemySound  optional, played instead of ambience when there are enemies
 const speckle = (color, small, large) => (c, maze) => scatter(maze, 2, (x, y) => circle(c, x, y, random(small, large), color));
 const SCENES = [
   {
@@ -862,7 +863,8 @@ const SCENES = [
       { draw: (c, look) => drawPoliceCar(c, { ...look, stripe: "#2563d9" }), turns: true, caught: who => `Ein Polizeiauto hat ${who} gestoppt!` },
       { draw: (c, look) => drawPoliceCar(c, { ...look, stripe: "#1f9a55" }), turns: true, caught: who => `Eine Streife hat ${who} geschnappt!` },
     ],
-    ambience() { for (let i = 0; i < 4; i++) playTone({ from: i % 2 ? 440 : 587, delay: i * 0.24, duration: 0.24, volume: 0.016 }); }, // distant siren
+    ambience() { playNoise({ filter: "lowpass", from: random(250, 350), to: random(500, 700), duration: 0.95, volume: 0.07 }); }, // distant traffic
+    enemySound() { for (let i = 0; i < 4; i++) playTone({ from: i % 2 ? 440 : 587, delay: i * 0.24, duration: 0.24, volume: 0.016 }); }, // distant siren
   },
   {
     name: "Geisterschloss", ground: ["#77758c", "#56536a"],
@@ -877,7 +879,8 @@ const SCENES = [
       { draw: drawGhost, floats: true, caught: who => `Ein Gespenst hat ${who} erschreckt!` },
       { draw: drawBat, floats: true, caught: who => `Eine Fledermaus hat ${who} gebissen!` },
     ],
-    ambience() { const from = random(420, 560); playTone({ from, to: from * 1.25, duration: 0.5, volume: 0.03 }); playTone({ from: from * 1.25, to: from * 0.7, delay: 0.4, duration: 0.8, volume: 0.03 }); }, // howling
+    ambience() { for (let i = 0; i < random(3, 7); i++) playNoise({ filter: "bandpass", from: random(1500, 3000), delay: random(0, 0.7), duration: 0.03, volume: 0.06 }); }, // crackling torches
+    enemySound() { const from = random(420, 560); playTone({ from, to: from * 1.25, duration: 0.5, volume: 0.03 }); playTone({ from: from * 1.25, to: from * 0.7, delay: 0.4, duration: 0.8, volume: 0.03 }); }, // howling
   },
   {
     name: "Dino-Tal", ground: ["#d99a72", "#b06f4c"],
@@ -893,7 +896,8 @@ const SCENES = [
       { draw: drawTRex, caught: who => `Ein T-Rex hat ${who} gefressen!` },
       { draw: drawPterosaur, floats: true, caught: who => `Ein Flugsaurier hat ${who} davongetragen!` },
     ],
-    ambience() { playTone({ type: "sawtooth", from: random(170, 230), to: 95, duration: 0.7, volume: 0.02 }); playNoise({ filter: "bandpass", from: 500, to: 220, duration: 0.6, volume: 0.05 }); }, // distant growl
+    ambience() { playNoise({ filter: "bandpass", from: random(600, 900), to: random(1200, 1600), duration: 0.9, volume: 0.05 }); }, // wind in the ferns
+    enemySound() { playTone({ type: "sawtooth", from: random(170, 230), to: 95, duration: 0.7, volume: 0.02 }); playNoise({ filter: "bandpass", from: 500, to: 220, duration: 0.6, volume: 0.05 }); }, // distant growl
   },
   {
     name: "Pirateninsel", ground: ["#f8e6b0", "#ebcd86"],
