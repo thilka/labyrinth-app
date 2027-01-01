@@ -48,9 +48,15 @@
     font-size: 24px; font-weight: 700; text-align: center; pointer-events: none; opacity: 0; transition: opacity .3s;
   }
   #banner.visible { opacity: 1; }
-  #overlay { position: fixed; inset: 0; display: flex; padding: 16px; overflow: auto; background: rgba(3, 28, 48, .6); }
-  #overlay.celebration { background: none; } /* card moves down so the fireworks stay visible */
-  /* The canvas darkens itself then, but ends at the safe area: give the margins the same color (--deep under drawFireworks' tint) */
+  /* Behind an open card everything gets darker. Not by a tint on the overlay: iOS paints the area behind the clock
+     in the header's own color, so the header and the page need darker colors themselves. Only the board gets a tint.
+     The overlay leaves the top few pixels free: iOS notices the header's new color only if nothing covers its edge. */
+  #overlay { position: fixed; inset: calc(env(safe-area-inset-top) + 12px) 0 0; display: flex; padding: 4px 16px 16px; overflow: auto; }
+  body:has(#overlay:not([hidden]):not(.celebration)), body:has(#overlay:not([hidden]):not(.celebration)) header { background: #04243c; } /* --deep under the tint */
+  body:has(#overlay:not([hidden]):not(.celebration)) header > * { opacity: .4; }
+  body:has(#overlay:not([hidden]):not(.celebration)) main::after { content: ""; position: absolute; inset: 0; background: rgba(3, 28, 48, .6); }
+  /* When a level is done, the header stays bright and the card moves down so the fireworks stay visible.
+     The canvas darkens itself then (see drawFireworks), but ends at the safe area: the margins get the same color. */
   body:has(#overlay.celebration:not([hidden])) { background: #041e36; }
   #overlay.celebration .card { margin-bottom: 3vh; padding: 20px 28px; }
   .card { margin: auto; width: min(430px, 100%); padding: 28px; border-radius: 22px; background: #08395e; text-align: center; box-shadow: 0 14px 40px rgba(0, 0, 0, .4); }
@@ -344,7 +350,7 @@ function step(game, dt) {
 
 <script id="ui">
 "use strict";
-const VERSION = "1.4.1 · 2027-01-01 · 4cc3b79"; // filled in by scripts/deploy.mjs
+const VERSION = "1.4.2 · 2027-01-01 · fc18df5"; // filled in by scripts/deploy.mjs
 const $ = id => document.getElementById(id);
 const canvas = $("canvas"), ctx = canvas.getContext("2d"), landscape = document.createElement("canvas");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
