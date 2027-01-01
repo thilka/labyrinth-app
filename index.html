@@ -50,8 +50,12 @@
   #banner.visible { opacity: 1; }
   #overlay { position: fixed; inset: 0; display: flex; padding: 16px; overflow: auto; background: rgba(3, 28, 48, .6); }
   #overlay.celebration { background: none; } /* card moves down so the fireworks stay visible */
+  /* The canvas darkens itself then, but ends at the safe area: give the margins the same color (--deep under drawFireworks' tint) */
+  body:has(#overlay.celebration:not([hidden])) { background: #041e36; }
   #overlay.celebration .card { margin-bottom: 3vh; padding: 20px 28px; }
   .card { margin: auto; width: min(430px, 100%); padding: 28px; border-radius: 22px; background: #08395e; text-align: center; box-shadow: 0 14px 40px rgba(0, 0, 0, .4); }
+  .stack { display: grid; align-items: center; }
+  .stack > * { grid-area: 1 / 1; }
   h1 { font-size: 36px; line-height: 1.1; color: var(--gold); }
   .card p { margin-top: 12px; font-size: 17px; line-height: 1.45; white-space: pre-line; }
   .card .small { font-size: 15px; color: #b7dcea; }
@@ -182,6 +186,17 @@ function createGame(playerCount, portrait = false, withEnemies = true, random = 
   return game;
 }
 
+// Puts players into a level that so far ran without any, as the backdrop of the menu.
+function joinGame(game, playerCount) {
+  game.players = Array.from({ length: playerCount }, (_, index) => ({ index, treasures: 0, treasuresBefore: 0, lives: MAX_LIVES }));
+  for (const p of game.players) {
+    p.start = startCorner(game.maze, p.index);
+    returnToStart(p);
+  }
+  // Enemies have been wandering around: back to their places, away from the players
+  game.enemies = game.withEnemies ? game.enemies.map(e => ({ ...e, ...e.start, t: 0, dir: null })) : [];
+}
+
 // What it takes to continue later: an unfinished level starts over, but lost lives stay lost.
 function saveState(game) {
   const { level, withEnemies, levelComplete, players } = game;
@@ -205,6 +220,7 @@ function restoreGame(saved, portrait = false, random = Math.random) {
   return game;
 }
 
+const startCorner = (maze, index) => (index === 0 ? { x: 0, y: 0 } : { x: maze.width - 1, y: maze.height - 1 });
 function nextLevel(game, portrait) {
   const { random } = game;
   game.level++;
@@ -218,10 +234,11 @@ function nextLevel(game, portrait) {
     // One life back after every five completed levels.
     if (game.level > 1 && game.level % 5 === 1 && p.lives > 0 && p.lives < MAX_LIVES) { p.lives++; game.extraLife = true; }
     p.treasuresBefore = p.treasures; // without those from this level
-    p.start = p.index === 0 ? { x: 0, y: 0 } : { x: maze.width - 1, y: maze.height - 1 };
+    p.start = startCorner(maze, p.index);
     returnToStart(p);
   }
-  const starts = game.players.length ? game.players.map(p => p.start) : [{ x: 0, y: 0 }];
+  // Without players, keep both corners free: one or two may still join
+  const starts = game.players.length ? game.players.map(p => p.start) : [0, 1].map(index => startCorner(maze, index));
   const dist = distances(maze, starts);
   const cells = [];
   for (let y = 0; y < maze.height; y++) for (let x = 0; x < maze.width; x++) cells.push({ x, y, dist: dist[y][x] });
@@ -239,7 +256,7 @@ function nextLevel(game, portrait) {
   // Enemies start in the half of the maze farthest from the players.
   const far = shuffle([...cells].sort((a, b) => b.dist - a.dist).slice(0, Math.floor(cells.length / 2)));
   game.enemies = far.slice(0, game.withEnemies ? config.enemies : 0).map((c, i) => ({
-    x: c.x, y: c.y, t: 0, dir: null, facing: RIGHT, kind: i, speed: config.speed,
+    start: { x: c.x, y: c.y }, x: c.x, y: c.y, t: 0, dir: null, facing: RIGHT, kind: i, speed: config.speed,
   }));
 }
 
@@ -327,7 +344,7 @@ function step(game, dt) {
 
 <script id="ui">
 "use strict";
-const VERSION = "1.4.0 · 2027-01-01 · ae162b2"; // filled in by scripts/deploy.mjs
+const VERSION = "1.4.1 · 2027-01-01 · 4cc3b79"; // filled in by scripts/deploy.mjs
 const $ = id => document.getElementById(id);
 const canvas = $("canvas"), ctx = canvas.getContext("2d"), landscape = document.createElement("canvas");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -389,12 +406,34 @@ function showCard(title, text, hint, actions) {
   $("overlay").hidden = false;
   $("actions").firstChild.focus({ preventScroll: true });
 }
+// The level behind the menu is the one that a new game starts with. It always has enemies;
+// game.withEnemies tells whether they are shown, so the switch leaves the level as it is.
+function createBackdrop() {
+  game = createGame(0, isPortrait());
+  game.withEnemies = withEnemies;
+}
+// Both texts share one place, so the card keeps its size when the switch is used.
+function updateMenuText() {
+  const texts = [
+    [true, "Sammle möglichst viele Schätze und lass dich nicht erwischen!" + (best ? "\nDein Rekord: " + treasureText(best) : "")],
+    [false, "Sammle in Ruhe möglichst viele Schätze! Ohne Gegner zählt kein Rekord."],
+  ];
+  const stack = document.createElement("span");
+  stack.className = "stack";
+  stack.append(...texts.map(([enemies, text]) => {
+    const span = document.createElement("span");
+    span.textContent = text;
+    if (enemies !== withEnemies) span.style.visibility = "hidden";
+    return span;
+  }));
+  $("text").replaceChildren(stack);
+}
 function showMenu() {
   state = "menu";
   $("hud").style.visibility = "hidden";
   hideBanner();
   shuffleScenes();
-  game = createGame(0, isPortrait(), withEnemies); // a level without players as the backdrop
+  createBackdrop();
   const touchOnly = !matchMedia("(any-pointer: fine)").matches;
   const actions = [["Allein spielen", () => startGame(1)]], saved = loadGame();
   if (saved) {
@@ -402,25 +441,24 @@ function showMenu() {
     actions.unshift([`Weiterspielen${details}: Level ${saved.level + (saved.levelComplete ? 1 : 0)}`, () => continueGame(saved)]);
   }
   if (!touchOnly) actions.push(["Zu zweit spielen", () => startGame(2)]);
-  showCard("Labyrinth-App",
-    (withEnemies ? "Sammle möglichst viele Schätze und lass dich nicht erwischen!"
-      : "Sammle in Ruhe möglichst viele Schätze! Ohne Gegner zählt kein Rekord.") + (withEnemies && best ? "\nDein Rekord: " + treasureText(best) : ""),
+  showCard("Labyrinth-App", "",
     touchOnly ? "Wische in die Richtung, in die du willst."
       : "Allein: Pfeiltasten, WASD oder wischen\nZu zweit: Gelb mit WASD, Grün mit den Pfeiltasten\nPause: P · Ton an/aus: M", actions);
+  updateMenuText();
 }
 $("enemySwitch").setAttribute("aria-checked", withEnemies);
 $("enemySwitch").onclick = () => {
   withEnemies = !withEnemies;
   save("enemies", withEnemies ? "on" : "off");
   $("enemySwitch").setAttribute("aria-checked", withEnemies);
-  showMenu();
-  $("enemySwitch").focus({ preventScroll: true });
+  game.withEnemies = withEnemies;
+  updateMenuText();
 };
 function startGame(playerCount) {
   bestBefore = best;
-  shuffleScenes();
+  if (state !== "menu") { shuffleScenes(); createBackdrop(); }
   $("hud").style.visibility = "visible";
-  game = createGame(playerCount, isPortrait(), withEnemies);
+  joinGame(game, playerCount);
   resume();
   announceLevel();
 }
@@ -831,13 +869,15 @@ function draw() {
   game.treasures.forEach(drawTreasure);
   game.players.forEach(drawPlayer);
   // The offset keeps enemies from moving in lockstep
-  game.enemies.forEach(e => drawActor(e, enemyLook(e.kind), { time: time + e.kind * 0.7 }));
+  if (game.withEnemies) game.enemies.forEach(e => drawActor(e, enemyLook(e.kind), { time: time + e.kind * 0.7 }));
 }
 
 function frame(now) {
   const dt = Math.min((now - lastFrame) / 1000, 0.05);
   lastFrame = now;
   if (state !== "paused") time += dt;
+  // Turned the device? The level behind the menu has to fit, since a new game starts with it
+  if (state === "menu" && isPortrait() !== game.maze.height > game.maze.width) createBackdrop();
   if (state === "playing" || state === "menu") {
     step(game, dt);
     if (state === "playing") {
