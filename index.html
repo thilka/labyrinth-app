@@ -70,7 +70,7 @@
   #enemySwitch[aria-checked="true"] i::after { transform: translateX(22px); }
   button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
   @media (max-width: 520px) { .player { font-size: 17px; } .level { font-size: 13px; } .level b { font-size: 16px; } }
-  @media (max-height: 420px) { header { --space: 1px; } .card { padding: 16px 24px; } h1 { font-size: 27px; } .card p { margin-top: 6px; } .actions { margin-top: 12px; } .card #version { margin-top: 8px; } }
+  @media (max-height: 420px) { header { --space: 1px; } .card { padding: 14px 24px; width: min(680px, 100%); } h1 { font-size: 27px; } .card p { margin-top: 6px; } .actions { margin-top: 12px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); } #enemySwitch { margin-top: 10px; padding: 8px 18px; } .card #version { margin-top: 8px; } }
 </style>
 </head>
 <body>
@@ -182,6 +182,29 @@ function createGame(playerCount, portrait = false, withEnemies = true, random = 
   return game;
 }
 
+// What it takes to continue later: an unfinished level starts over, but lost lives stay lost.
+function saveState(game) {
+  const { level, withEnemies, levelComplete, players } = game;
+  return { level, withEnemies, levelComplete, players: players.map(p => ({ lives: p.lives, treasures: levelComplete ? p.treasures : p.treasuresBefore })) };
+}
+function isValidState(saved) {
+  const isCount = (n, max = Infinity) => Number.isInteger(n) && n >= 0 && n <= max;
+  return !!saved && isCount(saved.level) && saved.level > 0 && Array.isArray(saved.players) && [1, 2].includes(saved.players.length)
+    && saved.players.every(p => p && isCount(p.lives, MAX_LIVES) && isCount(p.treasures)) && saved.players.some(p => p.lives > 0);
+}
+function restoreGame(saved, portrait = false, random = Math.random) {
+  const game = {
+    level: saved.level - 1, random, withEnemies: saved.withEnemies !== false, over: false,
+    players: saved.players.map(({ lives, treasures }, index) => ({ index, lives, treasures })),
+  };
+  nextLevel(game, portrait);
+  // The saved lives already include the extra life of this level
+  game.players.forEach((p, i) => { p.lives = saved.players[i].lives; });
+  game.extraLife = false;
+  if (saved.levelComplete) nextLevel(game, portrait);
+  return game;
+}
+
 function nextLevel(game, portrait) {
   const { random } = game;
   game.level++;
@@ -194,6 +217,7 @@ function nextLevel(game, portrait) {
   for (const p of game.players) {
     // One life back after every five completed levels.
     if (game.level > 1 && game.level % 5 === 1 && p.lives > 0 && p.lives < MAX_LIVES) { p.lives++; game.extraLife = true; }
+    p.treasuresBefore = p.treasures; // without those from this level
     p.start = p.index === 0 ? { x: 0, y: 0 } : { x: maze.width - 1, y: maze.height - 1 };
     returnToStart(p);
   }
@@ -303,7 +327,7 @@ function step(game, dt) {
 
 <script id="ui">
 "use strict";
-const VERSION = "1.3.2 · 2026-12-31 · 057e6ee"; // filled in by scripts/deploy.mjs
+const VERSION = "1.4.0 · 2027-01-01 · ae162b2"; // filled in by scripts/deploy.mjs
 const $ = id => document.getElementById(id);
 const canvas = $("canvas"), ctx = canvas.getContext("2d"), landscape = document.createElement("canvas");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -316,6 +340,22 @@ let view = { cell: 1, x: 0, y: 0, dpr: 1 }, painted = null, bannerTimer;
 // Storage can be unavailable (private mode); settings then last until the page is closed.
 function load(key) { try { return localStorage.getItem("labyrinth." + key); } catch { return null; } }
 function save(key, value) { try { localStorage.setItem("labyrinth." + key, value); } catch { /* see above */ } }
+
+// One unfinished game is kept. A new game replaces it only after its first level, in case it was started by mistake.
+function saveGame() {
+  if (game.level === 1 && !game.levelComplete) return;
+  game.isSaved = true;
+  save("game", JSON.stringify({ ...saveState(game), bestBefore, scenes: sceneOrder.map(scene => scene.name) }));
+}
+function loadGame() {
+  try {
+    const saved = JSON.parse(load("game"));
+    return isValidState(saved) ? saved : null;
+  } catch { return null; }
+}
+function forgetGame() {
+  if (game.isSaved) save("game", "");
+}
 
 function updateBest() { // you can't lose without enemies, so those games don't count
   if (!game.withEnemies || game.players.length !== 1 || game.players[0].treasures <= best) return;
@@ -356,7 +396,11 @@ function showMenu() {
   shuffleScenes();
   game = createGame(0, isPortrait(), withEnemies); // a level without players as the backdrop
   const touchOnly = !matchMedia("(any-pointer: fine)").matches;
-  const actions = [["Allein spielen", () => startGame(1)]];
+  const actions = [["Allein spielen", () => startGame(1)]], saved = loadGame();
+  if (saved) {
+    const details = (saved.players.length === 2 ? " zu zweit" : "") + (saved.withEnemies === false ? " ohne Gegner" : "");
+    actions.unshift([`Weiterspielen${details}: Level ${saved.level + (saved.levelComplete ? 1 : 0)}`, () => continueGame(saved)]);
+  }
   if (!touchOnly) actions.push(["Zu zweit spielen", () => startGame(2)]);
   showCard("Labyrinth-App",
     (withEnemies ? "Sammle möglichst viele Schätze und lass dich nicht erwischen!"
@@ -378,8 +422,20 @@ function startGame(playerCount) {
   $("hud").style.visibility = "visible";
   game = createGame(playerCount, isPortrait(), withEnemies);
   resume();
-  showBanner(levelTitle() + levelGoal());
+  announceLevel();
 }
+function continueGame(saved) {
+  bestBefore = Number.isInteger(saved.bestBefore) ? saved.bestBefore : best;
+  // Sceneries that a newer version added come last
+  const order = (Array.isArray(saved.scenes) ? saved.scenes : []).map(name => SCENES.find(scene => scene.name === name)).filter(Boolean);
+  sceneOrder = [...new Set([...order, ...sceneOrder])];
+  $("hud").style.visibility = "visible";
+  game = restoreGame(saved, isPortrait());
+  game.isSaved = true;
+  resume();
+  announceLevel();
+}
+function announceLevel() { showBanner(levelTitle() + levelGoal() + (game.extraLife ? "\nExtraleben!" : "")); }
 function pause() {
   if (state !== "playing") return;
   state = "paused";
@@ -390,6 +446,7 @@ function resume() { wakeAudio(); state = "playing"; $("overlay").hidden = true; 
 function leaveAction() { return game.withEnemies ? ["Zum Menü", showMenu] : ["Beenden", showGameOver]; }
 function showCaught() {
   state = "caught";
+  saveGame();
   hideBanner();
   const twoPlayers = game.players.length === 2;
   const text = game.hits.map(({ index, kind, lives }) => {
@@ -400,6 +457,7 @@ function showCaught() {
 }
 function showLevelComplete() {
   state = "levelComplete";
+  saveGame();
   Object.assign(fireworks, { rockets: [], sparks: [], delay: 0 });
   hideBanner();
   const [a, b] = game.players;
@@ -410,10 +468,11 @@ function showLevelComplete() {
 function startNextLevel() {
   nextLevel(game, isPortrait());
   resume();
-  showBanner(levelTitle() + levelGoal() + (game.extraLife ? "\nExtraleben!" : ""));
+  announceLevel();
 }
 function showGameOver() {
   state = "gameOver";
+  if (game.over) forgetGame();
   const [a, b] = game.players;
   let title, text;
   if (b) {
@@ -421,11 +480,11 @@ function showGameOver() {
     text = `Gelb: ${treasureText(a.treasures)}\nGrün: ${treasureText(b.treasures)}`;
   } else {
     const isNewBest = game.withEnemies && a.treasures > bestBefore;
-    title = isNewBest ? "Neuer Rekord!" : "Spiel vorbei!";
+    title = isNewBest ? "Neuer Rekord!" : game.over ? "Spiel vorbei!" : "Bis bald!";
     text = `Du hast ${treasureText(a.treasures)} gesammelt und Level ${game.level} erreicht.` + (isNewBest || !game.withEnemies ? "" : "\nDein Rekord: " + treasureText(best));
   }
   const playerCount = game.players.length;
-  showCard(title, text, "", [["Nochmal spielen", () => startGame(playerCount)], ["Zum Menü", showMenu]]);
+  showCard(title, text, game.isSaved && !game.over ? "Im Menü kannst du dieses Spiel fortsetzen." : "", [["Nochmal spielen", () => startGame(playerCount)], ["Zum Menü", showMenu]]);
 }
 function showBanner(text) {
   $("banner").textContent = text;
